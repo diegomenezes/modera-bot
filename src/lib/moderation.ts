@@ -11,6 +11,7 @@ import {
   sendTextMessage,
 } from "./evolution";
 import { pruneClones, retryCloneDeliveries } from "./clone";
+import { resolveTiktok, TIKTOK_LABEL } from "./tiktok";
 import { syncAllInviteLinks } from "./whatsapp";
 
 // Motor de moderação, portado do gerador de reels. Tudo é por conta (workspaceId)
@@ -440,6 +441,14 @@ export async function processMessage(ctx: Context, message: IncomingMessage) {
     if (key && allowedKeys.has(key)) continue;
     const hostname = hostnameOf(sample);
     if (!hostname) continue;
+    // TikTok: o mesmo atalho serve para vídeo, produto e live; decide pelo destino.
+    // Se o TikTok não responder, cai nas listas de domínios abaixo.
+    const tiktok = await resolveTiktok(sample);
+    if (tiktok === "video") continue;
+    if (tiktok === "product" || tiktok === "live") {
+      matched.push(`${sample} (${TIKTOK_LABEL[tiktok]})`);
+      continue;
+    }
     if (blocked.some((d) => hostMatchesDomain(hostname, d.domain))) matched.push(sample);
     else if (!allowedDomains.some((d) => hostMatchesDomain(hostname, d.domain))) {
       unknown.push(sample);

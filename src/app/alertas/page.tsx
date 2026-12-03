@@ -9,7 +9,9 @@ function OutLinks({ urls }: { urls: string[] }) {
   return (
     <>
       {urls.map((url) => {
-        const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+        // "link (produto do TikTok)": o rótulo fica no texto, fora do endereço
+        const target = url.split(" ")[0];
+        const href = /^https?:\/\//i.test(target) ? target : `https://${target}`;
         return (
           <a
             key={url}

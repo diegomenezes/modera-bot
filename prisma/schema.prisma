@@ -101,6 +101,8 @@ model Workspace {
   adminLinks            AdminLink[]
   unknown               UnknownLink[]
   events                ModerationEvent[]
+  cloneRules            CloneRule[]
+  cloneJobs             CloneJob[]
 }
 
 model Membership {
@@ -265,4 +267,61 @@ model ModerationEvent {
   @@unique([workspaceId, groupJid, waMessageId])
   @@index([workspaceId, createdAt])
   @@index([action, nextAttemptAt])
+}
+
+// Clone: o que um número manda no grupo de origem é copiado (não encaminhado) para os destinos.
+// senderLid é o código interno do WhatsApp (@lid), guardado quando chega junto com o telefone.
+model CloneRule {
+  id          String     @id @default(cuid())
+  workspaceId String
+  sourceJid   String
+  senderPhone String
+  senderLid   String?
+  targetJids  String[]
+  active      Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  jobs        CloneJob[]
+
+  @@index([workspaceId])
+}
+
+// Uma mensagem copiada. raw guarda a mensagem da Evolution para baixar a mídia de novo
+// numa nova tentativa; é apagada com o job depois de alguns dias (LGPD).
+model CloneJob {
+  id          String          @id @default(cuid())
+  workspaceId String
+  ruleId      String
+  waMessageId String
+  kind        String
+  text        String          @default("")
+  raw         Json
+  messageAt   DateTime
+  createdAt   DateTime        @default(now())
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  rule        CloneRule       @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  deliveries  CloneDelivery[]
+
+  @@unique([ruleId, waMessageId])
+  @@index([workspaceId, createdAt])
+}
+
+model CloneDelivery {
+  id            String    @id @default(cuid())
+  jobId         String
+  targetJid     String
+  targetName    String
+  // pending, sending, sent, failed
+  status        String    @default("pending")
+  attempts      Int       @default(0)
+  detail        String?
+  nextAttemptAt DateTime?
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  job           CloneJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, targetJid])
+  @@index([status, nextAttemptAt])
 }

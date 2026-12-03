@@ -10,6 +10,7 @@ import {
   senderIsGroupAdmin,
   sendTextMessage,
 } from "./evolution";
+import { pruneClones, retryCloneDeliveries } from "./clone";
 import { syncAllInviteLinks } from "./whatsapp";
 
 // Motor de moderação, portado do gerador de reels. Tudo é por conta (workspaceId)
@@ -166,7 +167,7 @@ const WRAPPERS = [
 ];
 
 // Grupo com mensagens temporárias manda o texto dentro de ephemeralMessage.message.
-function unwrapMessage(value: unknown): Record<string, unknown> {
+export function unwrapMessage(value: unknown): Record<string, unknown> {
   let message = (value ?? {}) as Record<string, unknown>;
   for (let depth = 0; depth < 3; depth += 1) {
     const wrapper = WRAPPERS.find(
@@ -689,8 +690,12 @@ export function startModerationWorker() {
     running = true;
     try {
       await retryFailedDeletes();
+      await retryCloneDeliveries();
       // uma vez por hora
-      if (ticks % 60 === 0) await pruneHistory();
+      if (ticks % 60 === 0) {
+        await pruneHistory();
+        await pruneClones();
+      }
       // uma vez por dia (e logo depois de cada deploy)
       if (ticks % 1440 === 0) await syncAllInviteLinks();
       ticks += 1;

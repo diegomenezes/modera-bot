@@ -83,6 +83,9 @@ export async function Header() {
                 <Link href="/alertas" className="nav-link">
                   Alertas
                 </Link>
+                <Link href="/clone" className="nav-link">
+                  Clone
+                </Link>
               </>
             )}
             <Link href="/conta" className="nav-link">

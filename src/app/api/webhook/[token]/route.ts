@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { handleClone, parseClonable } from "@/lib/clone";
 import { parseWebhook, processMessage } from "@/lib/moderation";
 
 const WEBHOOK_MARK_MS = 60_000;
@@ -11,7 +12,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/webhook/[to
   const { token } = await ctx.params;
   const instance = await prisma.whatsappInstance.findUnique({
     where: { webhookToken: token },
-    select: { id: true, name: true, status: true, workspaceId: true },
+    select: { id: true, name: true, status: true, workspaceId: true, phone: true },
   });
   if (!instance) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -35,6 +36,20 @@ export async function POST(request: Request, ctx: RouteContext<"/api/webhook/[to
         await prisma.whatsappInstance.update({ where: { id: instance.id }, data: { status } });
       }
       return;
+    }
+
+    // Clone primeiro: só cria a fila e responde rápido; o envio roda em segundo plano
+    const clone = {
+      workspaceId: instance.workspaceId,
+      instance: instance.name,
+      botPhone: instance.phone,
+    };
+    for (const message of parseClonable(body)) {
+      try {
+        await handleClone(clone, message);
+      } catch (err) {
+        console.error(`[clone] ${instance.workspaceId} processar mensagem:`, err);
+      }
     }
 
     const moderation = { workspaceId: instance.workspaceId, instance: instance.name };

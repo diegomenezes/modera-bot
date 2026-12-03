@@ -88,6 +88,17 @@ reaproveitado, adaptado para várias contas. Funciona assim hoje:
 4. No Modera Bot: marcar "Moderação ligada" (e "Apagar") e salvar — logo em seguida ao passo 3.
 5. Acompanhar os primeiros alertas. Para voltar atrás: inverter 3 e 4.
 
+## Clone (tela Clone)
+
+- Regra por conta: grupo de origem + número + grupos de destino. O que o número manda na origem é
+  mandado de novo nos destinos (cópia, sem "Encaminhada"): texto (com prévia do link), foto, vídeo,
+  documento, áudio e figurinha. Reação, enquete, apagar e editar não são copiados.
+- Mídia: a Evolution não guarda as mensagens, então o app manda a mensagem inteira do webhook para
+  `/chat/getBase64FromMediaMessage` e reenvia com `/message/sendMedia`.
+- Um grupo por vez, pausa de 3–6 s, fila em memória por conta (mantém a ordem de álbuns).
+  Falha tenta de novo em 2, 5, 15 e 30 min, até 3 h. Histórico (`CloneJob`) some em 7 dias.
+- Mensagens que o próprio app mandou não são copiadas (IDs guardados em memória por 30 min).
+
 ## Pendências do Diego
 
 - Criar o repositório vazio `modera-bot` no GitHub.

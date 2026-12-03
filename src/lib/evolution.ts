@@ -297,28 +297,130 @@ export function senderIsGroupAdmin(
   });
 }
 
+// IDs das mensagens que o app mandou pela Evolution. Se a mensagem voltar pelo webhook,
+// o Clone sabe que não foi a pessoa que digitou (ex.: aviso de mensagem apagada).
+const SENT_TTL_MS = 30 * 60_000;
+const sentIds = new Map<string, number>();
+
+function rememberSent(id: string) {
+  const now = Date.now();
+  sentIds.set(id, now);
+  if (sentIds.size > 2000) {
+    for (const [key, at] of sentIds) if (now - at > SENT_TTL_MS) sentIds.delete(key);
+  }
+}
+
+export function wasSentByApp(id: string): boolean {
+  const at = sentIds.get(id);
+  return !!at && Date.now() - at < SENT_TTL_MS;
+}
+
+function readSent(res: { json: unknown }, number: string): { id: string; remoteJid: string } {
+  const key = ((res.json as Record<string, unknown> | null)?.key ?? {}) as Record<string, unknown>;
+  if (typeof key.id !== "string" || !key.id) {
+    throw new Error("A Evolution respondeu, mas não confirmou o envio.");
+  }
+  rememberSent(key.id);
+  return { id: key.id, remoteJid: typeof key.remoteJid === "string" ? key.remoteJid : number };
+}
+
 export async function sendTextMessage(
   instance: string,
   number: string,
   text: string,
-  options?: { delay?: number; mentioned?: string[] },
+  options?: { delay?: number; mentioned?: string[]; linkPreview?: boolean },
 ): Promise<{ id: string; remoteJid: string }> {
   const res = await call(`/message/sendText/${encodeURIComponent(instance)}`, {
     method: "POST",
     body: {
       number,
       text,
-      linkPreview: false,
+      linkPreview: options?.linkPreview ?? false,
       ...(options?.delay ? { delay: options.delay } : {}),
       ...(options?.mentioned?.length ? { mentioned: options.mentioned } : {}),
     },
   });
   if (!res.ok) throw new Error(`Falha ao enviar no WhatsApp: ${res.text.slice(0, 300)}`);
-  const key = ((res.json as Record<string, unknown> | null)?.key ?? {}) as Record<string, unknown>;
-  if (typeof key.id !== "string" || !key.id) {
-    throw new Error("A Evolution respondeu, mas não confirmou o envio.");
+  return readSent(res, number);
+}
+
+export type MediaFile = { base64: string; mimetype: string; fileName: string | null };
+
+// A Evolution não guarda as mensagens dos grupos; por isso manda a mensagem inteira
+// (com mediaKey e directPath) que chegou no webhook para ela baixar e decifrar.
+export async function downloadMedia(
+  instance: string,
+  message: { key: unknown; message: unknown },
+): Promise<MediaFile> {
+  const res = await call(`/chat/getBase64FromMediaMessage/${encodeURIComponent(instance)}`, {
+    method: "POST",
+    body: { message, convertToMp4: false },
+    timeoutMs: 120000,
+  });
+  const json = (res.json ?? {}) as Record<string, unknown>;
+  if (!res.ok || typeof json.base64 !== "string" || !json.base64) {
+    fail("Não consegui baixar a mídia", res.text);
   }
-  return { id: key.id, remoteJid: typeof key.remoteJid === "string" ? key.remoteJid : number };
+  return {
+    base64: json.base64 as string,
+    mimetype: typeof json.mimetype === "string" ? json.mimetype : "application/octet-stream",
+    fileName: typeof json.fileName === "string" && json.fileName ? json.fileName : null,
+  };
+}
+
+export async function sendMediaMessage(
+  instance: string,
+  number: string,
+  input: {
+    mediatype: "image" | "video" | "document";
+    media: string;
+    mimetype: string;
+    caption?: string;
+    fileName?: string | null;
+  },
+): Promise<{ id: string; remoteJid: string }> {
+  const res = await call(`/message/sendMedia/${encodeURIComponent(instance)}`, {
+    method: "POST",
+    body: {
+      number,
+      mediatype: input.mediatype,
+      mimetype: input.mimetype,
+      media: input.media,
+      ...(input.caption ? { caption: input.caption } : {}),
+      ...(input.fileName ? { fileName: input.fileName } : {}),
+    },
+    timeoutMs: 120000,
+  });
+  if (!res.ok) throw new Error(`Falha ao enviar no WhatsApp: ${res.text.slice(0, 300)}`);
+  return readSent(res, number);
+}
+
+export async function sendAudioMessage(
+  instance: string,
+  number: string,
+  audio: string,
+): Promise<{ id: string; remoteJid: string }> {
+  const res = await call(`/message/sendWhatsAppAudio/${encodeURIComponent(instance)}`, {
+    method: "POST",
+    body: { number, audio },
+    timeoutMs: 120000,
+  });
+  if (!res.ok) throw new Error(`Falha ao enviar no WhatsApp: ${res.text.slice(0, 300)}`);
+  return readSent(res, number);
+}
+
+export async function sendStickerMessage(
+  instance: string,
+  number: string,
+  sticker: string,
+): Promise<{ id: string; remoteJid: string }> {
+  const res = await call(`/message/sendSticker/${encodeURIComponent(instance)}`, {
+    method: "POST",
+    body: { number, sticker },
+    timeoutMs: 60000,
+  });
+  if (!res.ok) throw new Error(`Falha ao enviar no WhatsApp: ${res.text.slice(0, 300)}`);
+  return readSent(res, number);
 }
 
 // Apaga para todos uma mensagem que o próprio bot mandou (usado no "Testar apagar").

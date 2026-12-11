@@ -36,7 +36,7 @@ function fail(action: string, text: string): never {
   throw new Error(`${action}: ${text.slice(0, 300)}`);
 }
 
-export const WEBHOOK_EVENTS = ["MESSAGES_UPSERT", "CONNECTION_UPDATE"];
+export const WEBHOOK_EVENTS = ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "GROUP_PARTICIPANTS_UPDATE"];
 
 export type QrResult = { qr: string | null; pairingCode: string | null };
 
@@ -673,4 +673,65 @@ export async function updateGroupSetting(
     body: { action },
   });
   if (!res.ok) fail("Não consegui mudar as permissões do grupo", res.text);
+}
+
+// --- Lista negra ---
+
+export type GroupParticipant = {
+  // como o participante aparece no grupo (@lid ou @s.whatsapp.net); é o que vai no pedido de remover
+  id: string;
+  phone: string | null;
+  lid: string | null;
+  admin: boolean;
+};
+
+export function toParticipant(raw: Record<string, unknown>): GroupParticipant | null {
+  const keys = [raw.id, raw.jid, raw.lid, raw.phoneNumber]
+    .filter((key): key is string => typeof key === "string" && key.includes("@"))
+    .map(canonicalJid);
+  if (keys.length === 0) return null;
+  const phone = phoneDigits(raw.phoneNumber) || phoneDigits(raw.jid) || phoneDigits(raw.id);
+  const lid = keys.find((key) => key.endsWith("@lid")) ?? null;
+  return {
+    id: keys[0],
+    phone,
+    lid,
+    admin: raw.admin === "admin" || raw.admin === "superadmin" || raw.admin === true,
+  };
+}
+
+export async function fetchParticipants(
+  instance: string,
+  groupJid: string,
+): Promise<GroupParticipant[]> {
+  const path = `/group/findGroupInfos/${encodeURIComponent(instance)}?groupJid=${encodeURIComponent(groupJid)}`;
+  const res = await call(path, { timeoutMs: 20000 });
+  if (!res.ok) fail("Não consegui ler os participantes", res.text);
+  const list = readParticipants(res.json)
+    .map(toParticipant)
+    .filter((p): p is GroupParticipant => !!p);
+  if (list.length === 0) throw new Error("Lista de participantes vazia");
+  return list;
+}
+
+async function requestRemove(instance: string, groupJid: string, participant: string) {
+  const res = await call(
+    `/group/updateParticipant/${encodeURIComponent(instance)}?groupJid=${encodeURIComponent(groupJid)}`,
+    { method: "POST", body: { action: "remove", participants: [participant] }, timeoutMs: 20000 },
+  );
+  return res.ok ? null : res.text.slice(0, 300) || `HTTP ${res.status}`;
+}
+
+// Remove do grupo. Com "Connection Closed" reinicia a instância e tenta de novo, igual ao apagar.
+export async function removeParticipant(
+  instance: string,
+  groupJid: string,
+  participant: string,
+): Promise<void> {
+  let error = await requestRemove(instance, groupJid, participant);
+  if (error && /connection closed/i.test(error) && (await restartAfterConnectionClosed(instance))) {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    error = await requestRemove(instance, groupJid, participant);
+  }
+  if (error) throw new Error(`Não consegui remover do grupo: ${error}`);
 }

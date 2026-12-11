@@ -103,6 +103,8 @@ model Workspace {
   events                ModerationEvent[]
   cloneRules            CloneRule[]
   cloneJobs             CloneJob[]
+  blacklist             BlacklistEntry[]
+  blacklistKicks        BlacklistKick[]
 }
 
 model Membership {
@@ -157,6 +159,8 @@ model ModerationSettings {
   deleteMode     Boolean   @default(false)
   notifyGroupJid String    @default("")
   announceDelete Boolean   @default(false)
+  // lista negra: quem um admin remove de um grupo moderado entra sozinho na lista
+  blacklistAuto  Boolean   @default(true)
   announceText   String    @default("*Mensagem apagada automaticamente* pelo Modera Bot. Se você acha que foi um engano, fale com um dos admins e leia as regras na descrição do grupo.")
   updatedAt      DateTime  @updatedAt
   workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -324,4 +328,40 @@ model CloneDelivery {
 
   @@unique([jobId, targetJid])
   @@index([status, nextAttemptAt])
+}
+
+// Lista negra: quem está aqui é removido sozinho ao entrar (ou falar) em qualquer grupo moderado.
+// phone e lid: um dos dois pode faltar; o outro é aprendido quando chegam juntos.
+model BlacklistEntry {
+  id          String          @id @default(cuid())
+  workspaceId String
+  phone       String?
+  lid         String?
+  name        String          @default("")
+  // manual ou removed (um admin removeu de um grupo)
+  origin      String          @default("manual")
+  groupName   String?
+  createdAt   DateTime        @default(now())
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  kicks       BlacklistKick[]
+
+  @@unique([workspaceId, phone])
+  @@unique([workspaceId, lid])
+}
+
+model BlacklistKick {
+  id          String          @id @default(cuid())
+  workspaceId String
+  entryId     String?
+  groupJid    String
+  groupName   String
+  who         String
+  // removed, failed, not_admin
+  status      String
+  detail      String?
+  createdAt   DateTime        @default(now())
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  entry       BlacklistEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
 }

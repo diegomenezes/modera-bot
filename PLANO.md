@@ -99,6 +99,19 @@ reaproveitado, adaptado para várias contas. Funciona assim hoje:
   Falha tenta de novo em 2, 5, 15 e 30 min, até 3 h. Histórico (`CloneJob`) some em 7 dias.
 - Mensagens que o próprio app mandou não são copiadas (IDs guardados em memória por 30 min).
 
+## Lista negra (tela Lista negra)
+
+- Quem está na lista é removido ao entrar (`GROUP_PARTICIPANTS_UPDATE` action `add`) ou ao mandar mensagem
+  num grupo moderado. Ao entrar na lista, o bot varre os outros grupos moderados (`findGroupInfos`).
+  Remove com `POST /group/updateParticipant` (`action: remove`); com "Connection Closed" reinicia e tenta de novo.
+- Entrada automática: evento `remove` com `author` diferente do removido. O número do bot é o mesmo
+  celular do admin, então "autor = bot" conta como admin; as remoções que o próprio bot faz ficam
+  10 min em memória para não voltarem para a lista.
+- O formato do evento ainda não foi visto com uma remoção real: o app grava `[lista-negra] ... evento:`
+  no log do PM2. Conferir na primeira remoção (se vem `author` e se o participante vem só como @lid).
+- Só age com a moderação ligada. Admin do grupo nunca é removido. Histórico de remoções: 90 dias.
+- Ao iniciar, o app registra de novo o webhook de todas as instâncias (`syncAllWebhooks`) para pegar eventos novos.
+
 ## Pendências do Diego
 
 - Criar o repositório vazio `modera-bot` no GitHub.

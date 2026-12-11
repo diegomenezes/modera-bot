@@ -86,6 +86,9 @@ export async function Header() {
                 <Link href="/clone" className="nav-link">
                   Clone
                 </Link>
+                <Link href="/lista-negra" className="nav-link">
+                  Lista negra
+                </Link>
               </>
             )}
             <Link href="/conta" className="nav-link">

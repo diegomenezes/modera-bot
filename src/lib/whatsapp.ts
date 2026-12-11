@@ -210,3 +210,18 @@ export async function syncAllInviteLinks() {
     }
   }
 }
+
+// Registra de novo o webhook de todas as instâncias com a lista de eventos atual
+// (roda ao iniciar: quando WEBHOOK_EVENTS ganha um evento, as instâncias antigas passam a receber).
+export async function syncAllWebhooks() {
+  const instances = await prisma.whatsappInstance.findMany({
+    select: { name: true, webhookToken: true },
+  });
+  for (const instance of instances) {
+    try {
+      await setWebhook(instance.name, webhookUrl(instance.webhookToken));
+    } catch (err) {
+      console.error(`[webhook] ${instance.name}:`, err);
+    }
+  }
+}

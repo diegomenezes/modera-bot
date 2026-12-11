@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { handleBlacklistMessages, handleParticipantsEvent } from "@/lib/blacklist";
 import { handleClone, parseClonable } from "@/lib/clone";
 import { parseWebhook, processMessage } from "@/lib/moderation";
 
@@ -38,12 +39,29 @@ export async function POST(request: Request, ctx: RouteContext<"/api/webhook/[to
       return;
     }
 
-    // Clone primeiro: só cria a fila e responde rápido; o envio roda em segundo plano
     const clone = {
       workspaceId: instance.workspaceId,
       instance: instance.name,
       botPhone: instance.phone,
     };
+    // entrou, saiu ou foi removido de um grupo
+    if (event.includes("participants")) {
+      try {
+        await handleParticipantsEvent(clone, body);
+      } catch (err) {
+        console.error(`[lista-negra] ${instance.workspaceId} evento de participantes:`, err);
+      }
+      return;
+    }
+
+    // quem está na lista negra e fala num grupo moderado é removido
+    try {
+      await handleBlacklistMessages(clone, body);
+    } catch (err) {
+      console.error(`[lista-negra] ${instance.workspaceId} mensagem:`, err);
+    }
+
+    // Clone: só cria a fila e responde rápido; o envio roda em segundo plano
     for (const message of parseClonable(body)) {
       try {
         await handleClone(clone, message);

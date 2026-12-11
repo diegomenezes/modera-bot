@@ -10,9 +10,10 @@ import {
   senderIsGroupAdmin,
   sendTextMessage,
 } from "./evolution";
+import { pruneBlacklistKicks } from "./blacklist";
 import { pruneClones, retryCloneDeliveries } from "./clone";
 import { resolveTiktok, TIKTOK_LABEL } from "./tiktok";
-import { syncAllInviteLinks } from "./whatsapp";
+import { syncAllInviteLinks, syncAllWebhooks } from "./whatsapp";
 
 // Motor de moderação, portado do gerador de reels. Tudo é por conta (workspaceId)
 // e usa a instância da Evolution dessa conta.
@@ -704,13 +705,17 @@ export function startModerationWorker() {
       if (ticks % 60 === 0) {
         await pruneHistory();
         await pruneClones();
+        await pruneBlacklistKicks();
       }
       // uma vez por dia (e logo depois de cada deploy)
       if (ticks % 1440 === 0) await syncAllInviteLinks();
-      ticks += 1;
+      // logo depois de cada deploy: instâncias passam a receber os eventos novos
+      if (ticks === 0) await syncAllWebhooks();
     } catch (err) {
       console.error("[moderacao] fila de exclusão:", err);
     } finally {
+      // conta a volta mesmo com erro, senão as tarefas da primeira volta repetem todo minuto
+      ticks += 1;
       running = false;
     }
   }, 60_000);
